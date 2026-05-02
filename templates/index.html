@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OneUI Cloud</title>
+    <link rel="stylesheet" href="/static/style.css">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+</head>
+<body>
+    <div class="container">
+        <header class="hero-card">
+            <div>
+                <p class="eyebrow">OneUI Cloud</p>
+                <h1>File storage made simple</h1>
+                <p class="hero-copy">Upload, preview, download, and manage your files with a clean and responsive interface.</p>
+            </div>
+            <div class="hero-stats">
+                <div class="stat-card">
+                    <span class="stat-value">{{ total_files }}</span>
+                    <span class="stat-label">Total files</span>
+                </div>
+                <div class="stat-card">
+                    <span class="stat-value">{{ (total_storage / 1024 / 1024) | round(2) }}</span>
+                    <span class="stat-label">Storage used (MB)</span>
+                </div>
+            </div>
+        </header>
+
+        <section class="upload-section">
+            <div class="section-header">
+                <h2>Upload files</h2>
+                <p>Pick one or more files to store in GridFS.</p>
+            </div>
+            <form action="/upload" method="post" enctype="multipart/form-data" class="upload-form">
+                <label class="file-input-wrapper">
+                    <input type="file" name="file" multiple required>
+                    <span>Select files</span>
+                </label>
+                <button type="submit" class="btn-primary">Upload</button>
+            </form>
+            {% if message %}
+                <div class="message message-{{ message_type or 'info' }}">{{ message }}</div>
+            {% endif %}
+        </section>
+
+        <section class="files-section">
+            <div class="section-header">
+                <h2>Uploaded files</h2>
+                <p>Manage existing files and preview supported formats.</p>
+            </div>
+            {% if files %}
+                <form action="/delete" method="post" onsubmit="return confirmDelete()">
+                    <div class="table-actions">
+                        <div class="actions-group">
+                            <button type="submit" class="btn-delete">Delete selected</button>
+                            <button type="button" class="btn-download-multi" onclick="downloadSelected()">Download selected</button>
+                        </div>
+                        <label class="select-all-label"><input type="checkbox" id="selectAll" onclick="toggleSelectAll(this)"> Select all</label>
+                    </div>
+                    <table class="files-table">
+                        <thead>
+                            <tr>
+                                <th></th>
+                                <th>Preview</th>
+                                <th>Filename</th>
+                                <th>Type</th>
+                                <th>Size</th>
+                                <th>Uploaded</th>
+                                <th>Action</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for file in files %}
+                            <tr>
+                                <td><input type="checkbox" name="file_ids" value="{{ file.file_id }}"></td>
+                                <td class="file-preview-cell">
+                                    {% if file.content_type.startswith('image/') %}
+                                        <img src="/serve/{{ file.file_id }}" alt="Preview" class="preview-thumb" data-file-id="{{ file.file_id }}" data-filename="{{ file.filename }}" data-content-type="{{ file.content_type }}" onclick="openPreview(this.dataset.fileId, this.dataset.filename, this.dataset.contentType)">
+                                    {% elif file.content_type == 'application/pdf' %}
+                                        <div class="preview-thumb preview-pdf" data-file-id="{{ file.file_id }}" data-filename="{{ file.filename }}" data-content-type="{{ file.content_type }}" onclick="openPreview(this.dataset.fileId, this.dataset.filename, this.dataset.contentType)">PDF</div>
+                                    {% else %}
+                                        <div class="preview-thumb preview-file" data-file-id="{{ file.file_id }}" data-filename="{{ file.filename }}" data-content-type="{{ file.content_type }}" onclick="openPreview(this.dataset.fileId, this.dataset.filename, this.dataset.contentType)">Open</div>
+                                    {% endif %}
+                                </td>
+                                <td>{{ file.filename }}</td>
+                                <td><span class="badge">{{ file.content_type or 'unknown' }}</span></td>
+                                <td>{{ (file.file_size_bytes / 1024) | round(2) }} KB</td>
+                                <td>{{ file.upload_date.strftime('%Y-%m-%d %H:%M:%S') }}</td>
+                                <td><a href="/serve/{{ file.file_id }}" class="btn-download" download>Download</a></td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </form>
+                
+                <!-- Hidden form for downloads -->
+                <form id="downloadForm" action="/download" method="post" style="display: none;">
+                </form>
+            {% else %}
+                <p class="no-files">No files uploaded yet. Add your first files above to get started.</p>
+            {% endif %}
+        </section>
+    </div>
+
+    <div id="previewModal" class="modal" aria-hidden="true">
+        <div class="modal-content">
+            <button class="close" onclick="closePreview()" aria-label="Close preview">&times;</button>
+            <div class="preview-header">
+                <h2 id="previewTitle">Preview</h2>
+                <div class="preview-actions">
+                    <a id="openFileLink" href="#" target="_blank" rel="noopener" class="btn-secondary">Open file</a>
+                    <a id="downloadFileLink" href="#" download class="btn-primary">Download</a>
+                </div>
+            </div>
+            <div id="previewBody" class="preview-body">
+                <img id="imagePreview" class="image-preview" alt="Image preview" aria-hidden="true">
+                <div id="pdfPreview" class="pdf-preview" aria-hidden="true">
+                    <canvas id="pdfCanvas"></canvas>
+                    <div class="pdf-controls">
+                        <button type="button" onclick="previousPage()">&lt; Previous</button>
+                        <span>Page <span id="currentPage">1</span> of <span id="totalPages">1</span></span>
+                        <button type="button" onclick="nextPage()">Next &gt;</button>
+                    </div>
+                </div>
+                <div id="unsupportedPreview" class="unsupported-message" aria-hidden="true">
+                    <p>Preview is not available for this file type. Use the download button to open it.</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let pdfDoc = null;
+        let currentPageNum = 1;
+
+        function openPreview(fileId, filename, contentType) {
+            const modal = document.getElementById('previewModal');
+            const imagePreview = document.getElementById('imagePreview');
+            const pdfPreview = document.getElementById('pdfPreview');
+            const unsupportedPreview = document.getElementById('unsupportedPreview');
+            const previewTitle = document.getElementById('previewTitle');
+            const openFileLink = document.getElementById('openFileLink');
+            const downloadFileLink = document.getElementById('downloadFileLink');
+
+            imagePreview.style.display = 'none';
+            pdfPreview.style.display = 'none';
+            unsupportedPreview.style.display = 'none';
+            pdfDoc = null;
+            currentPageNum = 1;
+
+            const fileUrl = `/serve/${fileId}`;
+            previewTitle.textContent = filename;
+            openFileLink.href = fileUrl;
+            downloadFileLink.href = fileUrl;
+
+            if (contentType.startsWith('image/')) {
+                imagePreview.src = fileUrl;
+                imagePreview.style.display = 'block';
+            } else if (contentType === 'application/pdf') {
+                pdfPreview.style.display = 'block';
+                pdfjsLib.getDocument(fileUrl).promise.then(pdf => {
+                    pdfDoc = pdf;
+                    document.getElementById('totalPages').textContent = pdf.numPages;
+                    renderPage(1);
+                });
+            } else {
+                unsupportedPreview.style.display = 'block';
+            }
+
+            modal.style.display = 'flex';
+            modal.setAttribute('aria-hidden', 'false');
+        }
+
+        function closePreview() {
+            const modal = document.getElementById('previewModal');
+            modal.style.display = 'none';
+            modal.setAttribute('aria-hidden', 'true');
+        }
+
+        function renderPage(pageNum) {
+            if (!pdfDoc) return;
+            pdfDoc.getPage(pageNum).then(page => {
+                const canvas = document.getElementById('pdfCanvas');
+                const ctx = canvas.getContext('2d');
+                const scale = 1.5;
+                const viewport = page.getViewport({ scale });
+
+                canvas.width = viewport.width;
+                canvas.height = viewport.height;
+                page.render({ canvasContext: ctx, viewport: viewport });
+
+                document.getElementById('currentPage').textContent = pageNum;
+                currentPageNum = pageNum;
+            });
+        }
+
+        function previousPage() {
+            if (currentPageNum > 1) {
+                renderPage(currentPageNum - 1);
+            }
+        }
+
+        function nextPage() {
+            if (pdfDoc && currentPageNum < pdfDoc.numPages) {
+                renderPage(currentPageNum + 1);
+            }
+        }
+
+        window.addEventListener('click', event => {
+            const modal = document.getElementById('previewModal');
+            if (event.target === modal) {
+                closePreview();
+            }
+        });
+
+        function confirmDelete() {
+            return confirm('Are you sure you want to delete selected file(s)? This action cannot be undone.');
+        }
+
+        function downloadSelected() {
+            const checkboxes = document.querySelectorAll('input[name="file_ids"]:checked');
+            if (checkboxes.length === 0) {
+                alert('Please select one or more files to download.');
+                return;
+            }
+            
+            const downloadForm = document.getElementById('downloadForm');
+            downloadForm.innerHTML = '';
+            
+            checkboxes.forEach(checkbox => {
+                const input = document.createElement('input');
+                input.type = 'hidden';
+                input.name = 'file_ids';
+                input.value = checkbox.value;
+                downloadForm.appendChild(input);
+            });
+            
+            downloadForm.submit();
+        }
+
+        function toggleSelectAll(source) {
+            const checkboxes = document.querySelectorAll('input[name="file_ids"]');
+            checkboxes.forEach(checkbox => checkbox.checked = source.checked);
+        }
+    </script>
+</body>
+</html>
