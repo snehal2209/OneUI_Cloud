@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OneUI Cloud | {% block title %}{% endblock %}</title>
+    <link rel="stylesheet" href="/static/style.css">
+    {% block stylesheet %}{% endblock %}
+    {% block head %}{% endblock %}
+</head>
+
+<body>
+
+    <div class="main-content">
+        {% block content %}{% endblock %}
+    </div>
+
+    <!-- Toast Notification Container -->
+    <div id="toast-container" role="alert" aria-live="polite" aria-atomic="true"></div>
+
+    <!-- Hidden container for Flask flash messages (for JS to process) -->
+    <div id="flash-messages-data" style="display:none;">
+        {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+        {% for category, message in messages %}
+        <div data-message="{{ message }}" data-category="{{ category }}"></div>
+        {% endfor %}
+        {% endif %}
+        {% endwith %}
+    </div>
+
+    <!-- Bottom Navigation -->
+    {% include "navigation.html" %}
+    <script>
+        // Toast notification system
+        const ToastController = {
+            container: null,
+            toastQueue: [],
+            maxToasts: 3,
+            messageHistory: [],
+
+            init() {
+                this.container = document.getElementById('toast-container');
+                if (!this.container) return;
+
+                this.initFlashMessages();
+
+                window.showToast = (msg, type = 'info', duration = 1500) => {
+                    return this.showToast(msg, type, duration);
+                };
+            },
+
+            initFlashMessages() {
+                const flashContainer = document.getElementById('flash-messages-data');
+                if (!flashContainer) return;
+
+                const messages = flashContainer.querySelectorAll('[data-message]');
+                messages.forEach(msg => {
+                    const text = msg.getAttribute('data-message');
+                    const category = msg.getAttribute('data-category');
+                    this.showToast(text, category, 1500);
+                });
+            },
+
+            showToast(message, type = 'info', duration = 1500) {
+                if (!message || !this.container) return null;
+
+                // Prevent duplicate messages
+                const messageKey = `${type}:${message}`;
+                if (this.messageHistory.includes(messageKey)) {
+                    return null;
+                }
+                this.messageHistory.push(messageKey);
+                if (this.messageHistory.length > 20) {
+                    this.messageHistory.shift();
+                }
+
+                // Enforce max toasts limit
+                if (this.toastQueue.length >= this.maxToasts) {
+                    const oldest = this.toastQueue.shift();
+                    if (oldest && oldest.element.parentNode) {
+                        oldest.element.remove();
+                    }
+                }
+
+                // Create toast element
+                const toast = document.createElement('div');
+                toast.className = `toast toast-${type} show`;
+
+                const icons = {
+                    'success': '✅',
+                    'error': '❌',
+                    'warning': '⚠️',
+                    'info': 'ℹ️'
+                };
+
+                const icon = icons[type] || icons['info'];
+
+                toast.innerHTML = `
+            <span class="toast-icon">${icon}</span>
+            <span class="toast-text">${this.escapeHtml(message)}</span>
+            <button class="toast-close" aria-label="Close notification">✕</button>
+        `;
+
+                const closeBtn = toast.querySelector('.toast-close');
+                closeBtn.addEventListener('click', () => {
+                    this.removeToast(toast);
+                });
+
+                this.container.appendChild(toast);
+
+                const toastObj = {
+                    element: toast,
+                    type: type,
+                    timeout: null
+                };
+
+                toastObj.timeout = setTimeout(() => {
+                    this.removeToast(toast);
+                }, duration);
+
+                this.toastQueue.push(toastObj);
+
+                return toast;
+            },
+
+            removeToast(element) {
+                if (!element || !element.parentNode) return;
+
+                const index = this.toastQueue.findIndex(t => t.element === element);
+                if (index > -1) {
+                    const toastObj = this.toastQueue[index];
+                    if (toastObj.timeout) {
+                        clearTimeout(toastObj.timeout);
+                    }
+                    this.toastQueue.splice(index, 1);
+                }
+
+                element.classList.remove('show');
+                element.classList.add('hide');
+
+                setTimeout(() => {
+                    if (element.parentNode) {
+                        element.remove();
+                    }
+                }, 150);
+            },
+
+            escapeHtml(text) {
+                const div = document.createElement('div');
+                div.textContent = text;
+                return div.innerHTML;
+            }
+        };
+
+        document.addEventListener('DOMContentLoaded', () => {
+            ToastController.init();
+        });
+        
+    </script>
+    {% block script %} {% endblock %}
+</body>
+
+</html>

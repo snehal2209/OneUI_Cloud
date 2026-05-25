@@ -1,13 +1,12 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>OneUI Cloud</title>
-    <link rel="stylesheet" href="/static/style.css">
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-</head>
-<body>
+{% extends "base.html" %}
+
+{% block title %}Home{% endblock %}
+
+{% block stylesheet %}{% endblock %}
+
+
+    {% block content %}
+    
     <div class="container">
         <header class="hero-card">
             <div>
@@ -26,24 +25,27 @@
                 </div>
             </div>
         </header>
+        
 
         <section class="upload-section">
             <div class="section-header">
                 <h2>Upload files</h2>
                 <p>Pick one or more files to store in GridFS.</p>
             </div>
-            <form action="/upload" method="post" enctype="multipart/form-data" class="upload-form">
+            <form id="uploadForm" action="/upload" method="post" enctype="multipart/form-data" class="upload-form">
                 <label class="file-input-wrapper">
-                    <input type="file" name="file" multiple required>
+                    <input id="fileInput" type="file" name="file" multiple required aria-label="Choose files to upload">
                     <span>Select files</span>
                 </label>
                 <button type="submit" class="btn-primary">Upload</button>
+                <div id="selectedFiles" class="selected-files" aria-live="polite" aria-label="Selected files">
+                    <p class="selected-files-empty">No files selected.</p>
+                </div>
             </form>
-            {% if message %}
-                <div class="message message-{{ message_type or 'info' }}">{{ message }}</div>
-            {% endif %}
         </section>
+        
 
+        
         <section class="files-section">
             <div class="section-header">
                 <h2>Uploaded files</h2>
@@ -63,31 +65,80 @@
                             <tr>
                                 <th></th>
                                 <th>Preview</th>
-                                <th>Filename</th>
-                                <th>Type</th>
-                                <th>Size</th>
-                                <th>Uploaded</th>
-                                <th>Action</th>
+                                <th class="sortable-header" data-column="filename">
+                                    <span class="column-label">Filename</span>
+                                    <span class="sort-indicator" aria-hidden="true"></span>
+                                    <button type="button" class="column-menu-btn" aria-haspopup="true" aria-expanded="false">⋮</button>
+                                    <div class="column-menu" role="menu">
+                                        <button type="button" class="sort-option" data-order="asc">Sort Ascending</button>
+                                        <button type="button" class="sort-option" data-order="desc">Sort Descending</button>
+                                        <button type="button" class="sort-option" data-order="none">Clear Sort</button>
+                                    </div>
+                                </th>
+                                <th class="sortable-header" data-column="type">
+                                    <span class="column-label">Type</span>
+                                    <span class="sort-indicator" aria-hidden="true"></span>
+                                    <button type="button" class="column-menu-btn" aria-haspopup="true" aria-expanded="false">⋮</button>
+                                    <div class="column-menu" role="menu">
+                                        <button type="button" class="sort-option" data-order="asc">Sort Ascending</button>
+                                        <button type="button" class="sort-option" data-order="desc">Sort Descending</button>
+                                        <button type="button" class="sort-option" data-order="none">Clear Sort</button>
+                                    </div>
+                                </th>
+                                <th class="sortable-header" data-column="size">
+                                    <span class="column-label">Size</span>
+                                    <span class="sort-indicator" aria-hidden="true"></span>
+                                    <button type="button" class="column-menu-btn" aria-haspopup="true" aria-expanded="false">⋮</button>
+                                    <div class="column-menu" role="menu">
+                                        <button type="button" class="sort-option" data-order="asc">Sort Ascending</button>
+                                        <button type="button" class="sort-option" data-order="desc">Sort Descending</button>
+                                        <button type="button" class="sort-option" data-order="none">Clear Sort</button>
+                                    </div>
+                                </th>
+                                <th class="sortable-header" data-column="uploaded">
+                                    <span class="column-label">Uploaded</span>
+                                    <span class="sort-indicator" aria-hidden="true"></span>
+                                    <button type="button" class="column-menu-btn" aria-haspopup="true" aria-expanded="false">⋮</button>
+                                    <div class="column-menu" role="menu">
+                                        <button type="button" class="sort-option" data-order="asc">Sort Ascending</button>
+                                        <button type="button" class="sort-option" data-order="desc">Sort Descending</button>
+                                        <button type="button" class="sort-option" data-order="none">Clear Sort</button>
+                                    </div>
+                                </th>
+                                <th>Tags</th>
                             </tr>
                         </thead>
                         <tbody>
                             {% for file in files %}
-                            <tr>
+                            <tr data-file-id="{{ file.file_id }}">
                                 <td><input type="checkbox" name="file_ids" value="{{ file.file_id }}"></td>
                                 <td class="file-preview-cell">
                                     {% if file.content_type.startswith('image/') %}
                                         <img src="/serve/{{ file.file_id }}" alt="Preview" class="preview-thumb" data-file-id="{{ file.file_id }}" data-filename="{{ file.filename }}" data-content-type="{{ file.content_type }}" onclick="openPreview(this.dataset.fileId, this.dataset.filename, this.dataset.contentType)">
                                     {% elif file.content_type == 'application/pdf' %}
-                                        <div class="preview-thumb preview-pdf" data-file-id="{{ file.file_id }}" data-filename="{{ file.filename }}" data-content-type="{{ file.content_type }}" onclick="openPreview(this.dataset.fileId, this.dataset.filename, this.dataset.contentType)">PDF</div>
+                                        <div class="preview-thumb preview-pdf" data-file-id="{{ file.file_id }}" data-filename="{{ file.filename }}" data-content-type="{{ file.content_type }}" onclick="openPreview(this.dataset.fileId, this.dataset.filename, this.dataset.contentType)">
+                                            <span class="pdf-label">PDF</span>
+                                        </div>
+                                    {% elif file.content_type.startswith('video/') %}
+                                        <div class="preview-thumb preview-video" data-file-id="{{ file.file_id }}" data-filename="{{ file.filename }}" data-content-type="{{ file.content_type }}" data-file-url="/serve/{{ file.file_id }}" onclick="openPreview(this.dataset.fileId, this.dataset.filename, this.dataset.contentType)">
+                                            <span class="preview-icon">🎬</span>
+                                        </div>
                                     {% else %}
                                         <div class="preview-thumb preview-file" data-file-id="{{ file.file_id }}" data-filename="{{ file.filename }}" data-content-type="{{ file.content_type }}" onclick="openPreview(this.dataset.fileId, this.dataset.filename, this.dataset.contentType)">Open</div>
                                     {% endif %}
                                 </td>
-                                <td>{{ file.filename }}</td>
+                                <td class="file-name-cell" data-original-name="{{ file.filename }}">{{ file.filename }}</td>
                                 <td><span class="badge">{{ file.content_type or 'unknown' }}</span></td>
-                                <td>{{ (file.file_size_bytes / 1024) | round(2) }} KB</td>
+                                <td>{{ file.file_size_bytes | filesize }}</td>
                                 <td>{{ file.upload_date.strftime('%Y-%m-%d %H:%M:%S') }}</td>
-                                <td><a href="/serve/{{ file.file_id }}" class="btn-download" download>Download</a></td>
+                                <td class="tags-cell" data-file-id="{{ file.file_id }}">
+                                    <div class="tags-container">
+                                        {% for tag in file.tags or [] %}
+                                        <span class="tag-chip">{{ tag }} <span class="tag-remove" data-tag="{{ tag }}">×</span></span>
+                                        {% endfor %}
+                                        <button class="add-tag-btn" type="button">+</button>
+                                    </div>
+                                </td>
                             </tr>
                             {% endfor %}
                         </tbody>
@@ -101,8 +152,9 @@
                 <p class="no-files">No files uploaded yet. Add your first files above to get started.</p>
             {% endif %}
         </section>
+        
     </div>
-
+    
     <div id="previewModal" class="modal" aria-hidden="true">
         <div class="modal-content">
             <button class="close" onclick="closePreview()" aria-label="Close preview">&times;</button>
@@ -116,96 +168,223 @@
             <div id="previewBody" class="preview-body">
                 <img id="imagePreview" class="image-preview" alt="Image preview" aria-hidden="true">
                 <div id="pdfPreview" class="pdf-preview" aria-hidden="true">
-                    <canvas id="pdfCanvas"></canvas>
-                    <div class="pdf-controls">
-                        <button type="button" onclick="previousPage()">&lt; Previous</button>
-                        <span>Page <span id="currentPage">1</span> of <span id="totalPages">1</span></span>
-                        <button type="button" onclick="nextPage()">Next &gt;</button>
-                    </div>
+                    <iframe id="pdfIframe" src="" style="width: 100%; height: 600px; border: none; border-radius: 16px;" title="PDF preview"></iframe>
+                </div>
+                <div id="videoPreview" class="video-preview" aria-hidden="true">
+                    <video id="videoElement" controls style="width: 100%; max-height: 600px; border-radius: 16px;" title="Video preview">
+                        <source id="videoSource" src="" type="">
+                        Your browser does not support the video tag.
+                    </video>
                 </div>
                 <div id="unsupportedPreview" class="unsupported-message" aria-hidden="true">
-                    <p>Preview is not available for this file type. Use the download button to open it.</p>
+                    <p>Preview is not available for this file type. Use the Download or Open button to view it.</p>
                 </div>
             </div>
         </div>
     </div>
+    
+    {% endblock %}
 
-    <script>
-        let pdfDoc = null;
-        let currentPageNum = 1;
 
+        {% block script %}
+        <script>
         function openPreview(fileId, filename, contentType) {
             const modal = document.getElementById('previewModal');
             const imagePreview = document.getElementById('imagePreview');
             const pdfPreview = document.getElementById('pdfPreview');
+            const videoPreview = document.getElementById('videoPreview');
             const unsupportedPreview = document.getElementById('unsupportedPreview');
             const previewTitle = document.getElementById('previewTitle');
             const openFileLink = document.getElementById('openFileLink');
             const downloadFileLink = document.getElementById('downloadFileLink');
 
+            // Hide all previews
             imagePreview.style.display = 'none';
             pdfPreview.style.display = 'none';
+            videoPreview.style.display = 'none';
             unsupportedPreview.style.display = 'none';
-            pdfDoc = null;
-            currentPageNum = 1;
 
             const fileUrl = `/serve/${fileId}`;
             previewTitle.textContent = filename;
             openFileLink.href = fileUrl;
             downloadFileLink.href = fileUrl;
 
+            // Show appropriate preview based on content type
             if (contentType.startsWith('image/')) {
                 imagePreview.src = fileUrl;
                 imagePreview.style.display = 'block';
             } else if (contentType === 'application/pdf') {
+                document.getElementById('pdfIframe').src = fileUrl;
                 pdfPreview.style.display = 'block';
-                pdfjsLib.getDocument(fileUrl).promise.then(pdf => {
-                    pdfDoc = pdf;
-                    document.getElementById('totalPages').textContent = pdf.numPages;
-                    renderPage(1);
-                });
+            } else if (contentType.startsWith('video/')) {
+                const videoSource = document.getElementById('videoSource');
+                videoSource.src = fileUrl;
+                videoSource.type = contentType;
+                document.getElementById('videoElement').load();
+                videoPreview.style.display = 'block';
             } else {
                 unsupportedPreview.style.display = 'block';
             }
 
             modal.style.display = 'flex';
+            modal.classList.add('show');
             modal.setAttribute('aria-hidden', 'false');
         }
 
-        function closePreview() {
-            const modal = document.getElementById('previewModal');
-            modal.style.display = 'none';
-            modal.setAttribute('aria-hidden', 'true');
-        }
+        function generateVideoThumbnails() {
+            const videoThumbs = document.querySelectorAll('.preview-thumb.preview-video');
+            if (!videoThumbs.length) return;
 
-        function renderPage(pageNum) {
-            if (!pdfDoc) return;
-            pdfDoc.getPage(pageNum).then(page => {
-                const canvas = document.getElementById('pdfCanvas');
-                const ctx = canvas.getContext('2d');
-                const scale = 1.5;
-                const viewport = page.getViewport({ scale });
+            videoThumbs.forEach(container => {
+                const fileUrl = container.dataset.fileUrl;
+                const previewIcon = container.querySelector('.preview-icon');
+                const thumbImage = document.createElement('img');
 
-                canvas.width = viewport.width;
-                canvas.height = viewport.height;
-                page.render({ canvasContext: ctx, viewport: viewport });
+                thumbImage.className = 'video-thumbnail';
+                thumbImage.alt = 'Video thumbnail';
+                thumbImage.loading = 'lazy';
+                thumbImage.style.display = 'none';
+                container.appendChild(thumbImage);
 
-                document.getElementById('currentPage').textContent = pageNum;
-                currentPageNum = pageNum;
+                const video = document.createElement('video');
+                video.muted = true;
+                video.playsInline = true;
+                video.preload = 'metadata';
+                video.crossOrigin = 'anonymous';
+                video.src = fileUrl;
+
+                const captureFrame = () => {
+                    try {
+                        const canvas = document.createElement('canvas');
+                        const aspect = video.videoWidth && video.videoHeight ? video.videoWidth / video.videoHeight : 16 / 9;
+                        const width = 240;
+                        const height = Math.round(width / aspect);
+                        canvas.width = width;
+                        canvas.height = height;
+                        const ctx = canvas.getContext('2d');
+                        ctx.drawImage(video, 0, 0, width, height);
+                        const dataUrl = canvas.toDataURL('image/jpeg', 0.72);
+
+                        if (dataUrl && dataUrl.startsWith('data:image/')) {
+                            thumbImage.src = dataUrl;
+                            thumbImage.style.display = 'block';
+                            previewIcon.style.display = 'none';
+                            container.classList.add('has-video-thumb');
+                        }
+                    } catch (err) {
+                        // Keep fallback icon on failure
+                    } finally {
+                        video.src = '';
+                        video.load();
+                    }
+                };
+
+                video.addEventListener('loadedmetadata', () => {
+                    const seekTime = Math.min(0.8, Math.max(0.05, video.duration * 0.1));
+                    if (!Number.isNaN(seekTime) && seekTime < video.duration) {
+                        video.currentTime = seekTime;
+                    } else {
+                        captureFrame();
+                    }
+                });
+
+                video.addEventListener('seeked', captureFrame);
+                video.addEventListener('error', () => {
+                    // Fallback to icon if video thumbnail cannot load
+                });
+
+                setTimeout(() => {
+                    if (!thumbImage.src) {
+                        video.src = '';
+                        video.load();
+                    }
+                }, 2500);
             });
         }
 
-        function previousPage() {
-            if (currentPageNum > 1) {
-                renderPage(currentPageNum - 1);
-            }
+        document.addEventListener('DOMContentLoaded', generateVideoThumbnails);
+
+        function closePreview() {
+            const modal = document.getElementById('previewModal');
+            modal.classList.remove('show');
+            // Delay hiding to allow transition to complete
+            setTimeout(() => {
+                modal.style.display = 'none';
+            }, 300);
+            modal.setAttribute('aria-hidden', 'true');
         }
 
-        function nextPage() {
-            if (pdfDoc && currentPageNum < pdfDoc.numPages) {
-                renderPage(currentPageNum + 1);
-            }
+        const fileInput = document.getElementById('fileInput');
+        const selectedFilesContainer = document.getElementById('selectedFiles');
+
+        function formatFileSize(bytes) {
+            if (bytes < 1024) return `${bytes} bytes`;
+            if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(2)} KB`;
+            return `${(bytes / 1024 / 1024).toFixed(2)} MB`;
         }
+
+        function getFileIcon(file) {
+            const type = file.type.toLowerCase();
+            if (type.startsWith('image/')) return '🖼️';
+            if (type === 'application/pdf') return '📄';
+            if (type.startsWith('video/')) return '🎬';
+            if (type.startsWith('audio/')) return '🎵';
+            return '📁';
+        }
+
+        function renderSelectedFiles(files) {
+            selectedFilesContainer.innerHTML = '';
+            if (!files.length) {
+                selectedFilesContainer.innerHTML = '<p class="selected-files-empty">No files selected.</p>';
+                return;
+            }
+
+            const list = document.createElement('ul');
+            list.className = 'selected-files-list';
+
+            files.forEach((file, index) => {
+                const item = document.createElement('li');
+                item.className = 'selected-file-item';
+
+                const meta = document.createElement('div');
+                meta.className = 'selected-file-meta';
+                meta.innerHTML = `
+                    <span class="selected-file-icon" aria-hidden="true">${getFileIcon(file)}</span>
+                    <span class="file-info">
+                        <span class="file-name">${file.name}</span>
+                        <span class="file-size">${formatFileSize(file.size)}</span>
+                    </span>
+                `;
+
+                const removeButton = document.createElement('button');
+                removeButton.type = 'button';
+                removeButton.className = 'file-remove-button';
+                removeButton.textContent = 'Remove';
+                removeButton.addEventListener('click', () => {
+                    removeFile(index);
+                });
+
+                item.append(meta, removeButton);
+                list.appendChild(item);
+            });
+
+            selectedFilesContainer.appendChild(list);
+        }
+
+        function removeFile(removeIndex) {
+            const dataTransfer = new DataTransfer();
+            Array.from(fileInput.files).forEach((file, index) => {
+                if (index !== removeIndex) {
+                    dataTransfer.items.add(file);
+                }
+            });
+            fileInput.files = dataTransfer.files;
+            renderSelectedFiles(Array.from(fileInput.files));
+        }
+
+        fileInput.addEventListener('change', () => {
+            renderSelectedFiles(Array.from(fileInput.files));
+        });
 
         window.addEventListener('click', event => {
             const modal = document.getElementById('previewModal');
@@ -239,10 +418,448 @@
             downloadForm.submit();
         }
 
+        const sortState = {
+            column: null,
+            order: null
+        };
+
+        function getSortKey(row, column) {
+            switch (column) {
+                case 'filename':
+                    return row.querySelector('.file-name-cell')?.textContent.trim().toLowerCase() || '';
+                case 'type':
+                    return row.cells[3]?.textContent.trim().toLowerCase() || '';
+                case 'size':
+                    return parseFileSize(row.cells[4]?.textContent.trim());
+                case 'uploaded':
+                    return Date.parse(row.cells[5]?.textContent.trim()) || 0;
+                default:
+                    return '';
+            }
+        }
+
+        function parseFileSize(sizeText) {
+            if (!sizeText) return 0;
+            const parts = sizeText.split(' ');
+            const value = parseFloat(parts[0].replace(',', '.')) || 0;
+            const unit = (parts[1] || '').toUpperCase();
+            switch (unit) {
+                case 'KB': return value * 1024;
+                case 'MB': return value * 1024 * 1024;
+                case 'GB': return value * 1024 * 1024 * 1024;
+                case 'TB': return value * 1024 * 1024 * 1024 * 1024;
+                default: return value;
+            }
+        }
+
+        function getTableRows() {
+            const tbody = document.querySelector('.files-table tbody');
+            return Array.from(tbody.querySelectorAll('tr'));
+        }
+
+        function sortTable(column, order) {
+            const tbody = document.querySelector('.files-table tbody');
+            const rows = getTableRows();
+            if (!column || !order) {
+                rows.sort((a, b) => (parseInt(a.dataset.originalIndex, 10) || 0) - (parseInt(b.dataset.originalIndex, 10) || 0));
+            } else {
+                rows.sort((a, b) => {
+                    const aKey = getSortKey(a, column);
+                    const bKey = getSortKey(b, column);
+                    if (aKey < bKey) return order === 'asc' ? -1 : 1;
+                    if (aKey > bKey) return order === 'asc' ? 1 : -1;
+                    return (parseInt(a.dataset.originalIndex, 10) || 0) - (parseInt(b.dataset.originalIndex, 10) || 0);
+                });
+            }
+            tbody.innerHTML = '';
+            rows.forEach(row => tbody.appendChild(row));
+            sortState.column = column;
+            sortState.order = order;
+            updateSortIndicators();
+        }
+
+        function updateSortIndicators() {
+            document.querySelectorAll('.sortable-header').forEach(th => {
+                const column = th.dataset.column;
+                const menu = th.querySelector('.column-menu');
+                th.classList.toggle('sorted-asc', sortState.column === column && sortState.order === 'asc');
+                th.classList.toggle('sorted-desc', sortState.column === column && sortState.order === 'desc');
+                th.classList.toggle('sorted-none', sortState.column === column && sortState.order === null);
+                const btn = th.querySelector('.column-menu-btn');
+                if (btn) btn.setAttribute('aria-expanded', menu?.classList.contains('show') ? 'true' : 'false');
+                th.querySelectorAll('.sort-option').forEach(option => {
+                    const order = option.dataset.order;
+                    const active = sortState.column === column && sortState.order === order;
+                    option.classList.toggle('active', active);
+                });
+            });
+        }
+
+        function clearAllMenus() {
+            document.querySelectorAll('.column-menu').forEach(menu => menu.classList.remove('show'));
+            updateSortIndicators();
+        }
+
+        function cycleSort(column) {
+            if (window.innerWidth <= 767) return;
+            if (sortState.column !== column) {
+                sortTable(column, 'asc');
+            } else if (sortState.order === 'asc') {
+                sortTable(column, 'desc');
+            } else {
+                sortTable(null, null);
+            }
+        }
+
+        function setupSortControls() {
+            document.querySelectorAll('.sortable-header').forEach(th => {
+                const menuButton = th.querySelector('.column-menu-btn');
+                const menu = th.querySelector('.column-menu');
+                const column = th.dataset.column;
+
+                th.addEventListener('click', (event) => {
+                    if (event.target.closest('.column-menu-btn') || event.target.closest('.column-menu')) return;
+                    cycleSort(column);
+                });
+
+                menuButton.addEventListener('click', (event) => {
+                    event.stopPropagation();
+                    clearAllMenus();
+                    menu.classList.toggle('show');
+                    updateSortIndicators();
+                });
+
+                menu.querySelectorAll('.sort-option').forEach(option => {
+                    option.addEventListener('click', (event) => {
+                        event.stopPropagation();
+                        const order = option.dataset.order;
+                        if (order === 'none') {
+                            sortTable(null, null);
+                        } else {
+                            sortTable(column, order);
+                        }
+                        clearAllMenus();
+                    });
+                });
+            });
+
+            document.addEventListener('click', (event) => {
+                if (!event.target.closest('.sortable-header')) {
+                    clearAllMenus();
+                }
+            });
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            getTableRows().forEach((row, index) => row.dataset.originalIndex = index);
+            setupSortControls();
+        });
+
         function toggleSelectAll(source) {
             const checkboxes = document.querySelectorAll('input[name="file_ids"]');
             checkboxes.forEach(checkbox => checkbox.checked = source.checked);
+            updateBulkActionsVisibility();
         }
-    </script>
+
+        let activeRename = null;
+
+        function enterRenameMode(cell) {
+            if (activeRename && activeRename.cell !== cell) {
+                cancelRename();
+            } else if (activeRename && activeRename.cell === cell) {
+                return;
+            }
+
+            const row = cell.closest('tr');
+            const fileId = row?.dataset.fileId;
+            const originalName = cell.textContent.trim();
+            if (!fileId) return;
+
+            cell.innerHTML = '';
+            const wrapper = document.createElement('div');
+            wrapper.className = 'rename-wrapper';
+
+            const input = document.createElement('input');
+            input.type = 'text';
+            input.className = 'rename-input';
+            input.value = originalName;
+            input.setAttribute('aria-label', 'Rename file');
+
+            const actions = document.createElement('div');
+            actions.className = 'rename-actions';
+
+            const confirmBtn = document.createElement('button');
+            confirmBtn.type = 'button';
+            confirmBtn.className = 'rename-confirm';
+            confirmBtn.setAttribute('aria-label', 'Confirm rename');
+            confirmBtn.textContent = '✓';
+
+            const cancelBtn = document.createElement('button');
+            cancelBtn.type = 'button';
+            cancelBtn.className = 'rename-cancel';
+            cancelBtn.setAttribute('aria-label', 'Cancel rename');
+            cancelBtn.textContent = '✕';
+
+            actions.append(confirmBtn, cancelBtn);
+            wrapper.append(input, actions);
+            cell.appendChild(wrapper);
+
+            activeRename = { cell, originalName, fileId, input, confirmBtn, cancelBtn };
+
+            input.focus();
+            input.select();
+
+            const finalizeRename = () => {
+                const newName = input.value.trim();
+                if (!newName) {
+                    showRenameError(cell, 'Filename cannot be empty.');
+                    return;
+                }
+                if (newName === originalName) {
+                    cancelRename();
+                    return;
+                }
+
+                cell.textContent = newName;
+                activeRename = null;
+                sendRenameRequest(fileId, newName, originalName, cell);
+            };
+
+            confirmBtn.addEventListener('click', finalizeRename);
+            cancelBtn.addEventListener('click', cancelRename);
+
+            input.addEventListener('keydown', (event) => {
+                if (event.key === 'Enter') {
+                    event.preventDefault();
+                    finalizeRename();
+                } else if (event.key === 'Escape') {
+                    event.preventDefault();
+                    cancelRename();
+                }
+            });
+        }
+
+        function cancelRename() {
+            if (!activeRename) return;
+            const { cell, originalName } = activeRename;
+            cell.textContent = originalName;
+            activeRename = null;
+        }
+
+        function showRenameError(cell, message) {
+            removeRenameError(cell);
+            const error = document.createElement('div');
+            error.className = 'rename-error-message';
+            error.textContent = message;
+            cell.appendChild(error);
+            setTimeout(() => removeRenameError(cell), 3000);
+        }
+
+        function removeRenameError(cell) {
+            const existing = cell.querySelector('.rename-error-message');
+            if (existing) existing.remove();
+        }
+
+        function sendRenameRequest(fileId, newName, originalName, cell) {
+            fetch(`/api/files/${fileId}/rename`, {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({new_filename: newName})
+            }).then(response => {
+                if (!response.ok) throw new Error('Rename failed');
+                return response.json();
+            }).catch(error => {
+                console.error('Rename error:', error);
+                cell.textContent = originalName;
+                showRenameError(cell, 'Unable to rename file.');
+            });
+        }
+
+        document.addEventListener('dblclick', (event) => {
+            if (event.target.classList.contains('file-name-cell')) {
+                enterRenameMode(event.target);
+            }
+        });
+
+        document.addEventListener('mousedown', (event) => {
+            if (!activeRename) return;
+            if (!activeRename.cell.contains(event.target)) {
+                cancelRename();
+            }
+        });
+
+        // Mobile bulk actions visibility
+        function updateBulkActionsVisibility() {
+            const checkboxes = document.querySelectorAll('input[name="file_ids"]');
+            const hasSelection = Array.from(checkboxes).some(cb => cb.checked);
+            const tableActions = document.querySelector('.table-actions');
+
+            if (window.innerWidth <= 767) {
+                if (hasSelection) {
+                    tableActions.classList.add('show-bulk-actions');
+                } else {
+                    tableActions.classList.remove('show-bulk-actions');
+                }
+            }
+        }
+
+        // Add event listeners to checkboxes for mobile bulk actions
+        document.addEventListener('change', (e) => {
+            if (e.target.name === 'file_ids') {
+                updateBulkActionsVisibility();
+            }
+        });
+
+        // Tagging system
+        let allTags = [];
+
+        // Load all tags on page load
+        fetch('/api/tags')
+            .then(res => res.json())
+            .then(data => allTags = data.map(t => t.name))
+            .catch(err => console.error('Failed to load tags:', err));
+
+        // Handle add tag button click
+        document.addEventListener('click', (e) => {
+            if (e.target.classList.contains('add-tag-btn')) {
+                showTagInput(e.target);
+            } else if (e.target.classList.contains('tag-remove')) {
+                const tag = e.target.dataset.tag;
+                const fileId = e.target.closest('.tags-cell').dataset.fileId;
+                removeTag(tag, fileId);
+            }
+        });
+
+        function showTagInput(btn) {
+            const container = btn.parentElement;
+            const fileId = container.closest('.tags-cell').dataset.fileId;
+
+            // Remove existing input if any
+            removeInput(container);
+
+            const input = document.createElement('input');
+            input.type = 'text';
+            input.className = 'tag-input';
+            input.placeholder = 'Type tag...';
+
+            const dropdown = document.createElement('div');
+            dropdown.className = 'tag-dropdown';
+
+            container.append(input, dropdown);
+            input.focus();
+
+            // ✅ Show all tags immediately on focus
+            updateDropdown(input, dropdown, fileId);
+
+            input.addEventListener('input', () => updateDropdown(input, dropdown, fileId));
+            input.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    const options = dropdown.querySelectorAll('.tag-option');
+                    if (options.length > 0) {
+                        options[0].click();
+                    }
+                } else if (e.key === 'Escape') {
+                    removeInput(container);
+                }
+            });
+
+            input.addEventListener('blur', () => {
+                // Delay to allow click on dropdown
+                setTimeout(() => removeInput(container), 150);
+            });
+        }
+
+        function updateDropdown(input, dropdown, fileId) {
+            const query = input.value.toLowerCase().trim();
+            dropdown.innerHTML = '';
+
+            // ✅ Show ALL tags when query is empty, filter when typing
+            // Limit to 10 tags initially for better UX
+            const matches = query
+                ? allTags.filter(tag => tag.toLowerCase().includes(query))
+                : allTags.slice(0, 10);
+
+            if (matches.length > 0) {
+                matches.forEach(tag => {
+                    const option = document.createElement('div');
+                    option.className = 'tag-option';
+                    // ✅ Highlight matching text
+                    if (query) {
+                        option.innerHTML = tag.replace(
+                            new RegExp(query, 'gi'),
+                            match => `<strong>${match}</strong>`
+                        );
+                    } else {
+                        option.textContent = tag;
+                    }
+                    option.addEventListener('click', () => selectTag(tag, fileId));
+                    dropdown.appendChild(option);
+                });
+            } else if (query) {
+                // Only show "Create new tag" when there's a query with no matches
+                const createOption = document.createElement('div');
+                createOption.className = 'tag-option create';
+                createOption.textContent = `Create new tag "${input.value}"`;
+                createOption.addEventListener('click', () => createAndSelectTag(input.value, fileId));
+                dropdown.appendChild(createOption);
+            }
+        }
+
+        function selectTag(tag, fileId) {
+            // Add to UI
+            const container = document.querySelector(`[data-file-id="${fileId}"] .tags-container`);
+            const chip = document.createElement('span');
+            chip.className = 'tag-chip';
+            chip.innerHTML = `${tag} <span class="tag-remove" data-tag="${tag}">×</span>`;
+            container.insertBefore(chip, container.lastElementChild);
+
+            // Update backend
+            fetch(`/api/files/${fileId}/tags`, {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({action: 'add', tag_name: tag})
+            }).then(() => {
+                if (!allTags.includes(tag)) allTags.push(tag);
+            });
+
+            // Remove input
+            removeInput(container);
+        }
+
+        function createAndSelectTag(tag, fileId) {
+            fetch('/api/tags', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({name: tag})
+            }).then(() => {
+                allTags.push(tag);
+                selectTag(tag, fileId);
+            });
+        }
+
+        function removeTag(tag, fileId) {
+            // Remove from UI
+            const removeBtn = document.querySelector(`[data-file-id="${fileId}"] .tag-remove[data-tag="${tag}"]`);
+            if (removeBtn) removeBtn.closest('.tag-chip').remove();
+
+            // Update backend
+            fetch(`/api/files/${fileId}/tags`, {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({action: 'remove', tag_name: tag})
+            });
+        }
+
+        function removeInput(container) {
+            const input = container.querySelector('.tag-input');
+            const dropdown = container.querySelector('.tag-dropdown');
+            if (input) input.remove();
+            if (dropdown) dropdown.remove();
+        }
+    
+
+    </script>{% endblock %}
+    
 </body>
 </html>

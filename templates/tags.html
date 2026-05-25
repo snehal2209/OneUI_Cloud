@@ -1,0 +1,285 @@
+﻿{% extends "base.html" %}
+
+{% block title %}Tags{% endblock %}
+
+{% block stylesheet %}
+<link rel="stylesheet" href="/static/tags.css">
+{% endblock %}
+
+{% block content %}
+<div class="container tags-page-container">
+    <section class="tags-hero-card">
+        <div class="tags-hero-copy">
+            <p class="eyebrow">Tags management</p>
+            <h1>Organize your labels</h1>
+            <p class="hero-copy">Create, search, and manage tags for your files in one calm workspace.</p>
+        </div>
+    </section>
+
+    <section class="tags-control-panel">
+        <div class="tags-input-row">
+            <div class="tags-field-group">
+                <label class="tags-label" for="tagsSearch">Search tags</label>
+                <input id="tagsSearch" type="search" class="tags-search-input" placeholder="Search tags" aria-label="Search tags">
+            </div>
+            <form id="tagsCreateForm" class="tags-create-form">
+                <label class="tags-label sr-only" for="newTagName">Create new tag</label>
+                <input id="newTagName" type="text" class="tags-new-input" placeholder="Create new tag" aria-label="Create new tag">
+                <button type="submit" class="tags-create-button" aria-label="Add tag">➕</button>
+            </form>
+            <!-- <form id="messagecheck" class="tags-create-form">
+                <label class="tags-label sr-only" for="newTagName">Create new tag</label>
+                <input id="newTagName" type="text" class="tags-new-input" placeholder="Create new tag" aria-label="Create new tag">
+                <button type="submit" class="tags-create-button" aria-label="Add tag">➕</button>
+            </form> -->
+        </div>
+        <p class="tags-hint">Tags help you group related files and find them faster later.</p>
+    </section>
+
+    <section class="tags-grid-shell">
+        <div id="tagsGrid" class="tags-grid" aria-live="polite"></div>
+        <div id="tagsEmptyState" class="tags-empty-state hidden">
+            <p>No tags found yet. Add a new tag to get started.</p>
+        </div>
+    </section>
+</div>
+{% endblock %}
+
+{% block script %}
+<script>
+let tagsGrid, tagsEmptyState, tagsSearch, newTagName, tagsCreateForm,messagecheck;
+const tagsState = {
+    tags: [],
+    filtered: []
+};
+
+
+
+
+document.addEventListener('DOMContentLoaded', () => {
+    tagsGrid = document.getElementById('tagsGrid');
+    tagsEmptyState = document.getElementById('tagsEmptyState');
+    tagsSearch = document.getElementById('tagsSearch');
+    newTagName = document.getElementById('newTagName');
+    tagsCreateForm = document.getElementById('tagsCreateForm');
+    messagecheck = document.getElementById('messagecheck');
+
+    if (tagsCreateForm) {
+        tagsCreateForm.addEventListener('submit', handleCreateTag);
+    }
+    if (messagecheck) {
+        messagecheck.addEventListener('submit', funmessagecheck);
+    }
+
+    if (tagsSearch) {
+        tagsSearch.addEventListener('input', updateFilteredTags);
+    }
+
+    fetchTags();
+});
+
+
+
+
+
+
+function escapeHtml(text) {
+    const div = document.createElement('div');
+    div.textContent = text;
+    return div.innerHTML;
+}
+
+function renderTagCards() {
+    const list = tagsState.filtered.length ? tagsState.filtered : tagsState.tags;
+    tagsGrid.innerHTML = '';
+
+    if (!list.length) {
+        tagsEmptyState.classList.remove('hidden');
+        return;
+    }
+
+    tagsEmptyState.classList.add('hidden');
+
+    list.forEach(tag => {
+        const card = document.createElement('article');
+        card.className = 'tags-card';
+        card.tabIndex = 0;
+        card.innerHTML = `
+            <div class="tags-card-main" role="button" aria-label="View files tagged ${escapeHtml(tag.name)}">
+                <div>
+                    <p class="tags-name">${escapeHtml(tag.name)}</p>
+                    <p class="tags-count">${tag.usage_count || 0} file${tag.usage_count === 1 ? '' : 's'}</p>
+                </div>
+            </div>
+            <div class="tags-actions">
+                <button type="button" class="tags-action-btn tags-action-delete" aria-label="Delete ${escapeHtml(tag.name)}">🗑️</button>
+            </div>
+        `;
+
+        card.querySelector('.tags-card-main').addEventListener('click', () => handleTagClick(tag.name));
+        card.querySelector('.tags-action-delete').addEventListener('click', event => {
+            event.stopPropagation();
+            handleDeleteTag(tag.name);
+        });
+        card.addEventListener('keypress', event => {
+            if (event.key === 'Enter') {
+                handleTagClick(tag.name);
+            }
+        });
+
+        tagsGrid.appendChild(card);
+    });
+}
+
+function updateFilteredTags() {
+    const query = tagsSearch.value.trim().toLowerCase();
+    if (!query) {
+        tagsState.filtered = [];
+        renderTagCards();
+        return;
+    }
+
+    tagsState.filtered = tagsState.tags.filter(tag => tag.name.toLowerCase().includes(query));
+    renderTagCards();
+}
+
+function fetchTags() {
+    fetch('/api/tags')
+        .then(resp => resp.json())
+        .then(data => {
+            tagsState.tags = data.map(tag => ({
+                name: tag.name,
+                usage_count: typeof tag.usage_count === 'number' ? tag.usage_count : 0
+            }));
+            renderTagCards();
+        })
+        .catch(() => {
+            showToast('Unable to load tags', 'error');
+        });
+}
+
+function handleCreateTag(event) {
+    event.preventDefault();
+    const value = newTagName.value.trim();
+    if (!value) {
+        showToast('Please enter a tag name', 'error');
+        return;
+    }
+
+    if (tagsState.tags.some(tag => tag.name.toLowerCase() === value.toLowerCase())) {
+        showToast('Tag already exists', 'warning');
+        return;
+    }
+
+    const optimisticTag = { name: value, usage_count: 0 };
+    tagsState.tags.unshift(optimisticTag);
+    tagsState.filtered = [];
+    renderTagCards();
+    newTagName.value = '';
+    newTagName.focus();
+
+    fetch('/api/tags', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ name: value })
+    })
+    .then(resp => resp.json().then(data => ({ status: resp.status, body: data })))
+    .then(({ status, body }) => {
+        if (status >= 400) {
+            throw new Error(body.error || 'Create failed');
+        }
+        showToast(`Tag "${body.name}" created`, 'success');
+        fetchTags();
+    })
+    .catch(err => {
+        tagsState.tags = tagsState.tags.filter(tag => tag.name.toLowerCase() !== value.toLowerCase());
+        renderTagCards();
+        showToast(err.message || 'Could not create tag', 'error');
+    });
+}
+
+function funmessagecheck(event) {
+    event.preventDefault();
+    // const value = newTagName.value.trim();
+    // if (!value) {
+        showToast('Please enter a tag name', 'error');
+    //     return;
+    // }
+
+    // if (tagsState.tags.some(tag => tag.name.toLowerCase() === value.toLowerCase())) {
+        showToast('Tag already exists', 'warning');
+    //     return;
+    // }
+
+    // const optimisticTag = { name: value, usage_count: 0 };
+    // tagsState.tags.unshift(optimisticTag);
+    // tagsState.filtered = [];
+    // renderTagCards();
+    // newTagName.value = '';
+    // newTagName.focus();
+
+    // fetch('/api/tags', {
+    //     method: 'POST',
+    //     headers: {'Content-Type': 'application/json'},
+    //     body: JSON.stringify({ name: value })
+    // })
+    // .then(resp => resp.json().then(data => ({ status: resp.status, body: data })))
+    // .then(({ status, body }) => {
+    //     if (status >= 400) {
+    //         throw new Error(body.error || 'Create failed');
+    //     }
+        showToast(`Tag  created`, 'success');
+    //     fetchTags();
+    // })
+    // .catch(err => {
+    //     tagsState.tags = tagsState.tags.filter(tag => tag.name.toLowerCase() !== value.toLowerCase());
+    //     renderTagCards();
+        showToast(err.message || 'Could not create tag', 'error');
+    // });
+}
+
+function handleDeleteTag(name) {
+    const confirmed = confirm(`Delete the "${name}" tag? This will remove it from all files.`);
+    if (!confirmed) return;
+
+    const previousList = [...tagsState.tags];
+    tagsState.tags = tagsState.tags.filter(tag => tag.name !== name);
+    tagsState.filtered = tagsState.filtered.filter(tag => tag.name !== name);
+    renderTagCards();
+
+    fetch('/api/tags', {
+        method: 'DELETE',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ name })
+    })
+    .then(resp => resp.json().then(data => ({ status: resp.status, body: data })))
+    .then(({ status, body }) => {
+        if (status >= 400) {
+            throw new Error(body.error || 'Delete failed');
+        }
+        showToast(`Tag "${name}" deleted`, 'success');
+    })
+    .catch(err => {
+        tagsState.tags = previousList;
+        renderTagCards();
+        showToast(err.message || 'Could not delete tag', 'error');
+    });
+}
+
+function handleTagClick(name) {
+    showToast(`Tag filter for "${name}" coming soon`, 'info');
+}
+
+if (tagsCreateForm) {
+    tagsCreateForm.addEventListener('submit', handleCreateTag);
+}
+if (tagsSearch) {
+    tagsSearch.addEventListener('input', updateFilteredTags);
+}
+
+
+
+
+
+</script>
+{% endblock %}

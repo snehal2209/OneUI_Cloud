@@ -1,22 +1,38 @@
-from flask import Flask, render_template, request, redirect, url_for, send_file
+from flask import Flask, render_template, request, redirect, url_for, send_file, jsonify
 from pymongo import MongoClient
 from bson import ObjectId
 import gridfs
 import os
-from datetime import datetime
+from datetime import datetime, timezone
 from io import BytesIO
 import zipfile
 import tempfile
+from PIL import Image, ExifTags
+from routes.tags import tags_bp
+from db import db, fs, tags_collection
 
 app = Flask(__name__)
+app.register_blueprint(tags_bp)
 
-# MongoDB connection setup
-client = MongoClient('localhost', 27017)
-db = client['oneui_cloud_db']
-fs = gridfs.GridFS(db)
+def human_readable_size(size_bytes):
+    if size_bytes is None:
+        return "0 B"
+
+    for unit in ['B', 'KB', 'MB', 'GB', 'TB']:
+        if size_bytes < 1024:
+            return f"{size_bytes:.2f} {unit}"
+        size_bytes /= 1024
+
+    return f"{size_bytes:.2f} PB"
+
+app.jinja_env.filters['filesize'] = human_readable_size
+
+
+
 
 print("✅ Connected to local MongoDB successfully")
 print("✅ GridFS bucket initialized")
+print("✅ Tags collection initialized")
 
 def get_all_files():
     """Retrieve all files from GridFS with metadata"""
@@ -29,6 +45,8 @@ def get_all_files():
                 'file_size_bytes': grid_file.length,
                 'upload_date': grid_file.upload_date,
                 'content_type': grid_file.content_type,
+                'original_created_at': grid_file.metadata.get('original_created_at') if grid_file.metadata else None,
+                'uploaded_at': grid_file.metadata.get('uploaded_at') if grid_file.metadata else None,
                 'tags': grid_file.metadata.get('tags') if grid_file.metadata else None
             }
             files_list.append(file_info)
@@ -37,6 +55,46 @@ def get_all_files():
         print(f"❌ Error retrieving files: {e}")
     return files_list
 
+
+def extract_original_created_at(file_storage, content_type):
+    """
+    Extract original creation date from EXIF (JPEG only).
+    Returns datetime (UTC) or None.
+    """
+
+    if content_type not in ("image/jpeg", "image/jpg"):
+        return None  # PNG, WEBP, etc → skip safely
+
+    try:
+        # ✅ Read file into memory buffer
+        file_bytes = file_storage.read()
+        file_storage.seek(0)  # reset stream for GridFS
+
+        img = Image.open(BytesIO(file_bytes))
+        exif = img.getexif()
+
+        if not exif:
+            return None
+
+        # Reverse EXIF tag map
+        exif_data = {
+            ExifTags.TAGS.get(tag_id, tag_id): value
+            for tag_id, value in exif.items()
+        }
+
+        for key in ("DateTimeOriginal", "CreateDate", "DateTimeDigitized"):
+            date_str = exif_data.get(key)
+            if isinstance(date_str, str):
+                dt = datetime.strptime(date_str, "%Y:%m:%d %H:%M:%S")
+                return dt.replace(tzinfo=timezone.utc)
+
+        return None
+
+    except Exception as e:
+        print(f"⚠️ EXIF extraction failed: {e}")
+        return None
+
+
 @app.route('/')
 def index():
     files = get_all_files()
@@ -44,7 +102,7 @@ def index():
     total_storage = sum(file['file_size_bytes'] for file in files) if files else 0
     message = request.args.get('message')
     message_type = request.args.get('message_type')
-    return render_template('index.html', files=files, total_files=total_files, total_storage=total_storage, message=message, message_type=message_type)
+    return render_template('index.html',active_tab='home', files=files, total_files=total_files, total_storage=total_storage, message=message, message_type=message_type)
 
 @app.route('/upload', methods=['POST'])
 def upload_file():
@@ -76,17 +134,20 @@ def upload_file():
                 file_size = file.stream.tell()
                 file.stream.seek(0)
 
+            # Extract original creation date
+            original_created_at = extract_original_created_at(file.stream, file.content_type)
+            
             metadata = {
-                'original_created_at': datetime.utcnow(),
+                'original_created_at': original_created_at,
+                'uploaded_at': datetime.now(timezone.utc),
                 'file_size_bytes': file_size,
-                'tags': None
+                'tags': []
             }
 
             file_id = fs.put(
                 file,
                 filename=file.filename,
                 content_type=file.content_type,
-                upload_date=datetime.utcnow(),
                 metadata=metadata
             )
             uploaded_count += 1
@@ -181,6 +242,111 @@ def serve_file(file_id):
     except Exception as e:
         print(f"❌ Error serving file: {e}")
         return 'File not found', 404
+
+# @app.route('/api/tags')
+# def get_tags():
+#     """Return all tags sorted alphabetically"""
+#     tags = list(tags_collection.find({}, {'_id': 0, 'name': 1}).sort('name', 1))
+#     return jsonify(tags)
+
+# @app.route('/api/tags', methods=['POST'])
+# def create_tag():
+#     """Create a new tag if it doesn't exist"""
+#     data = request.get_json()
+#     name = data.get('name', '').strip().lower()
+#     if not name:
+#         return jsonify({'error': 'Tag name required'}), 400
+    
+#     normalized = name.lower()
+#     existing = tags_collection.find_one({'normalized': normalized})
+#     if existing:
+#         return jsonify({'name': existing['name']}), 200
+    
+#     tag_doc = {
+#         'name': name,
+#         'normalized': normalized,
+#         'created_at': datetime.now(timezone.utc),
+#         'usage_count': 0
+#     }
+#     tags_collection.insert_one(tag_doc)
+#     return jsonify({'name': name}), 201
+
+# @app.route('/api/files/<file_id>/tags', methods=['POST'])
+# def update_file_tags(file_id):
+#     data = request.get_json()
+#     action = data.get('action')
+#     tag_name = data.get('tag_name', '').strip().lower()
+
+#     if not tag_name or action not in ['add', 'remove']:
+#         return jsonify({'error': 'Invalid data'}), 400
+
+#     # Ensure metadata exists
+#     db.fs.files.update_one(
+#         {'_id': ObjectId(file_id)},
+#         {'$setOnInsert': {'metadata': {}}}
+#     )
+
+#     if action == 'add':
+#         # Ensure tag exists
+#         if not tags_collection.find_one({'normalized': tag_name}):
+#             tags_collection.insert_one({
+#                 'name': tag_name,
+#                 'normalized': tag_name,
+#                 'created_at': datetime.now(timezone.utc)
+#             })
+
+#         db.fs.files.update_one(
+#             {'_id': ObjectId(file_id)},
+#             {'$addToSet': {'metadata.tags': tag_name}}
+#         )
+
+#     elif action == 'remove':
+#         db.fs.files.update_one(
+#             {'_id': ObjectId(file_id)},
+#             {'$pull': {'metadata.tags': tag_name}}
+#         )
+
+#     return jsonify({'success': True})
+
+
+
+
+@app.route('/api/files/<file_id>/rename', methods=['POST'])
+def rename_file(file_id):
+    data = request.get_json() or {}
+    new_filename = data.get('new_filename', '').strip()
+    if not new_filename:
+        return jsonify({'error': 'Filename is required'}), 400
+
+    try:
+        result = db.fs.files.update_one(
+            {'_id': ObjectId(file_id)},
+            {'$set': {'filename': new_filename}}
+        )
+        if result.matched_count == 0:
+            return jsonify({'error': 'File not found'}), 404
+        return jsonify({'success': True, 'new_filename': new_filename})
+    except Exception as e:
+        print(f"❌ Error renaming file {file_id}: {e}")
+        return jsonify({'error': 'Rename failed'}), 500
+
+
+
+
+@app.route('/tags')
+def tags():
+    return render_template('tags.html', active_tab='tags')
+
+
+@app.route('/cloud')
+def cloud():
+    return render_template('cloud.html', active_tab='cloud')
+
+
+@app.route('/menu')
+def menu():
+    return render_template('menu.html', active_tab='menu')
+
 
 if __name__ == '__main__':
     app.run(debug=True, port=5050)
